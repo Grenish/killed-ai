@@ -56,7 +56,7 @@ export default function Archive({records}){
       let id;
       try{id=decodeURIComponent(location.hash.slice(1));}catch{return}
       if(!id.startsWith('record-')||!records.some(r=>'record-'+r.id===id))return;
-      reset();
+      if(!document.getElementById(id))reset();
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
         const card=document.getElementById(id);
         if(!card)return;
@@ -108,7 +108,7 @@ export default function Archive({records}){
         <label><span className="sr-only">Type</span><select value={type} onChange={e=>setType(e.target.value)}><option value="">All types</option><option value="model">Models</option><option value="product">Products</option><option value="feature">Features</option></select></label>
         <label><span className="sr-only">Status</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="scheduled">Scheduled</option><option value="announced">Date not announced</option><option value="retired">Retired</option></select></label>
       </div>
-      <div className="entry-plot"><GraveMap records={records}/></div>
+      <div className="entry-plot"><GraveMap records={filtered}/></div>
       </section>
       <div className="index-title"><span>01 // THE OBITUARY INDEX</span><span>OPEN TO THE PUBLIC</span></div>
       <div className="catalog-meta">
