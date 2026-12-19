@@ -1,13 +1,12 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'Killed AI — A memorial for machines',
-  description: 'An independent archive of AI models and products that went offline, and those with a final date on the calendar.',
-  applicationName: 'Killed AI',
-  openGraph: { title: 'Killed AI — A memorial for machines', description: 'The models went offline. The record stays.', type: 'website' },
+ title: 'Killed AI — The AI Graveyard',
+ description: 'A searchable graveyard for discontinued AI models, products, and features, with official sources for each record.',
+ applicationName: 'Killed AI',
+ openGraph: {title:'Killed AI — The AI Graveyard',description:'AI models, products, and features that have gone offline or are headed there.',type:'website'},
 };
-export const viewport = { themeColor: '#151310' };
-
-export default function Layout({ children }) {
-  return <html lang="en"><body>{children}</body></html>;
+export const viewport = {themeColor:'#f8f7f3'};
+export default function Layout({children}) {
+ return <html lang="en"><body>{children}</body></html>;
 }

@@ -1,179 +1,130 @@
 'use client';
+import {useEffect, useMemo, useRef, useState} from 'react';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+const DAY=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const MONTH=new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
+const SAVE='killed-ai:memorial-candles:v1';
+const TYPES={model:'Model',product:'Product',feature:'Feature'};
+const STATUS={retired:'Retired',scheduled:'Scheduled',announced:'Date not announced'};
+const RANK={scheduled:0,announced:1,retired:2};
 
-const DATE = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-const MONTH = new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
-const WORD = {retired:'Retired',scheduled:'Scheduled',announced:'Date not announced'};
-const CANDLE_KEY = 'killed-ai:memorial-candles:v1';
-
-function stamp(value) {
-  if (!value) return 'Date unpublished';
-  if (/^\d{4}$/.test(value)) return value;
-  if (!/^\d{4}-\d{2}(-\d{2})?$/.test(value)) return 'Date unpublished';
-  const date = new Date(value + (value.length === 7 ? '-01' : '') + 'T00:00:00Z');
-  return Number.isNaN(+date) ? 'Date unpublished' : (value.length === 7 ? MONTH : DATE).format(date);
+function dateText(r){
+  if (!r.date) return r.status==='retired'?'Date unpublished':'Date not announced';
+  if (/^\d{4}$/.test(r.date)) return r.dateNote || r.date;
+  if (!/^\d{4}-\d{2}(-\d{2})?$/.test(r.date)) return 'Date unpublished';
+  const full=r.date.length===10;
+  const d=new Date(r.date+(full?'':'-01')+'T00:00:00Z');
+  if(!Number.isFinite(+d)) return 'Date unpublished';
+  return (r.dateNote==='Offline by'?'By ':'')+(full?DAY:MONTH).format(d)+(r.dateNote==='Target date'?' (target)':'');
 }
-function recordDate(record) {
-  if (record.dateNote === 'Offline by') return 'By ' + stamp(record.date);
-  if (!record.date) return record.status === 'announced' ? 'Not announced' : 'Date unpublished';
-  if (record.date.length === 4 && record.dateNote) return record.dateNote;
-  return stamp(record.date);
+function sortGraves(a,b){
+  const rank=(RANK[a.status]??3)-(RANK[b.status]??3);
+  if(rank) return rank;
+  const date=a.status==='retired'?(b.date||'').localeCompare(a.date||''):(a.date||'9999').localeCompare(b.date||'9999');
+  return date||a.name.localeCompare(b.name);
 }
-function bringIntoView(id) {
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    const row=document.getElementById(id);
-    row?.querySelector('.record-summary')?.focus({preventScroll:true});
-    row?.scrollIntoView({block:'start'});
-  }));
+function Icon({kind='grave',size=24}){
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    {kind==='grave' ? <><path d="M10 39V20a14 14 0 0128 0v19M6 40h36M20 20h8m-4-4v8m-5 7h10"/></> :
+      kind==='hourglass' ? <><path d="M12 7h24m-24 34h24M15 8v6c0 5 3 7 9 10-6 3-9 6-9 10v6m18-32v6c0 5-3 7-9 10 6 3 9 6 9 10v6"/><path d="M18 35c2-3 4-4 6-5 2 1 4 2 6 5z" fill="currentColor" stroke="none"/></> :
+      kind==='search' ? <><circle cx="20" cy="20" r="11"/><path d="m28 28 10 10"/></> :
+      <path d="M24 5c-1 11-12 15-12 25a12 12 0 0024 0c0-8-7-13-12-25Z"/>}
+  </svg>;
 }
-function Tick({kind='orbit'}) {
-  return kind === 'flame'
-    ? <svg aria-hidden="true" width="16" height="20" viewBox="0 0 16 20" fill="none"><path d="M8 1C7.5 6 2 7.5 2 12a6 6 0 1 0 12 0C14 8 10 6 8 1Z" stroke="currentColor" strokeWidth="1.2"/><path d="M8 11c-2 2-2.6 4-1 5.3.5.4 1.5.4 2 0 1.6-1.3 1-3.3-1-5.3Z" fill="currentColor"/></svg>
-    : <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7" stroke="currentColor"/><ellipse cx="12" cy="12" rx="11" ry="4.5" transform="rotate(-35 12 12)" stroke="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>;
-}
-function Status({status}) {return <span className={'status '+status}><i aria-hidden="true"/>{WORD[status] || status}</span>}
-function sortNewest(a,b) {
-  return (b.date||'').localeCompare(a.date||'') || a.name.localeCompare(b.name);
-}
-function sortSoon(a,b) {
-  return (a.date||'9999').localeCompare(b.date||'9999') || a.name.localeCompare(b.name);
-}
-export default function Archive({records}) {
-  const [query,setQuery] = useState('');
-  const [provider,setProvider] = useState('');
-  const [status,setStatus] = useState('');
-  const [kind,setKind] = useState('');
-  const [lights,setLights] = useState([]);
-  const [onlyLit,setOnlyLit] = useState(false);
-  const [announcement,setAnnouncement] = useState('');
-  const [expanded,setExpanded] = useState('');
-  const [heroLit,setHeroLit] = useState(false);
-  const queryInput = useRef(null);
-  const providers = useMemo(()=>[...new Set(records.map(r=>r.provider))].sort((a,b)=>a.localeCompare(b)),[records]);
-  const departed = records.filter(r=>r.status === 'retired').length;
-  const upcoming = records.filter(r=>r.status !== 'retired').sort(sortSoon);
-  const indexed = useMemo(()=>[...records].sort(sortNewest),[records]);
-  const sourceMatches = indexed.filter(r=>(!provider || r.provider===provider) && (!status || r.status===status || (status==='scheduled' && r.status==='announced')) && (!kind || r.kind===kind) && (!onlyLit || lights.includes(r.id)) && (!query.trim() || query.trim().toLowerCase().split(/\s+/).every(part=>[r.name,r.provider,r.scope,r.description,r.successor,r.date].join(' ').toLowerCase().includes(part)))).sort(status === 'scheduled' ? sortSoon : sortNewest);
-  const sora=records.find(r=>r.id==='sora'), soraApi=records.find(r=>r.id==='sora-api');
-  const noteworthy = upcoming.slice(0,4);
-  const activeFilters = query || provider || status || kind || onlyLit;
-  const reset = () => {setQuery('');setProvider('');setStatus('');setKind('');setOnlyLit(false)};
+export default function Archive({records}){
+  const [query,setQuery]=useState('');
+  const [provider,setProvider]=useState('');
+  const [status,setStatus]=useState('');
+  const [type,setType]=useState('');
+  const [candles,setCandles]=useState([]);
+  const [live,setLive]=useState('');
+  const search=useRef(null);
+  const providers=useMemo(()=>[...new Set(records.map(r=>r.provider))].sort((a,b)=>a.localeCompare(b)),[records]);
+  const graves=useMemo(()=>[...records].sort(sortGraves),[records]);
+  const filtered=graves.filter(r=>(!provider||r.provider===provider)&&(!status||r.status===status)&&(!type||r.kind===type)&&(!query.trim()||query.trim().toLowerCase().split(/\s+/).every(word=>[r.name,r.provider,r.scope,r.description,r.successor,r.date].join(' ').toLowerCase().includes(word))));
+  const active=Boolean(query||provider||status||type);
+  const counts={all:records.length,scheduled:records.filter(r=>r.status==='scheduled').length,announced:records.filter(r=>r.status==='announced').length,retired:records.filter(r=>r.status==='retired').length};
+  const reset=()=>{setQuery('');setProvider('');setStatus('');setType('');};
   useEffect(()=>{
-    try {
-      const saved = JSON.parse(localStorage.getItem(CANDLE_KEY)||'[]');
-      if (Array.isArray(saved)) setLights(saved.filter(x=>typeof x==='string'));
-      setHeroLit(localStorage.getItem(CANDLE_KEY+':entrance')==='1');
-    } catch {}
-  },[]);
-  useEffect(()=>{
-    function readHash() {
+    try{
+      const saved=JSON.parse(localStorage.getItem(SAVE)||'[]');
+      if(Array.isArray(saved))setCandles(saved.filter(v=>typeof v==='string'));
+    }catch{}
+    const go=()=>{
       let id;
-      try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-      if (!id.startsWith('record-') || !records.some(r=>'record-'+r.id===id)) return;
+      try{id=decodeURIComponent(location.hash.slice(1));}catch{return}
+      if(!id.startsWith('record-')||!records.some(r=>'record-'+r.id===id))return;
       reset();
-      setExpanded(id.slice(7));
-      bringIntoView(id);
-    }
-    readHash();
-    window.addEventListener('hashchange',readHash);
-    return ()=>window.removeEventListener('hashchange',readHash);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const card=document.getElementById(id);
+        if(!card)return;
+        const detail=card.querySelector('details');
+        if(detail)detail.open=true;
+        card.focus({preventScroll:true});
+        card.scrollIntoView({block:'start'});
+      }));
+    };
+    go();
+    window.addEventListener('hashchange',go);
+    return ()=>window.removeEventListener('hashchange',go);
   },[records]);
-  useEffect(()=>{
-    function keyboard(e){
-      if ((e.key === '/' || e.code === 'Slash') && !e.ctrlKey && !e.metaKey && e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) && !e.target?.isContentEditable) {
-        e.preventDefault();
-        queryInput.current?.focus();
-      }
-    }
-    window.addEventListener('keydown',keyboard);
-    return ()=>window.removeEventListener('keydown',keyboard);
-  },[]);
-  function toggleLight(id,name) {
-    const removing=lights.includes(id);
-    const next=removing?lights.filter(x=>x!==id):[...lights,id];
-    setLights(next);
-    setAnnouncement(removing?'Candle extinguished for '+name+'.':'Candle lit for '+name+'.');
-    try {localStorage.setItem(CANDLE_KEY,JSON.stringify(next))} catch {}
-  }
-  function toggleHero(){
-    setHeroLit(!heroLit);
-    setAnnouncement(heroLit?'Entrance candle extinguished.':'Entrance candle lit.');
-    try {localStorage.setItem(CANDLE_KEY+':entrance',heroLit?'0':'1')} catch {}
-  }
-  function visit(id){
-    reset(); setExpanded(id);
-    bringIntoView('record-'+id);
-  }
-  function showUpcoming(){
-    reset(); setStatus('scheduled');
+  function candle(r){
+    const unlight=candles.includes(r.id);
+    const next=unlight?candles.filter(id=>id!==r.id):[...candles,r.id];
+    setCandles(next);
+    setLive(unlight?'Candle extinguished for '+r.name+'.':'Candle lit for '+r.name+'.');
+    try{localStorage.setItem(SAVE,JSON.stringify(next));}catch{}
   }
   return <>
-    <a className="skip" href="#archive">Skip to the archive</a>
-    <header className="masthead"><div className="frame nav">
-      <a href="#" className="wordmark" aria-label="Killed AI, entrance"><span className="wordmark-mark"><Tick/></span>KILLED<span className="wordmark-ai">AI</span></a>
-      <nav aria-label="Main navigation"><a href="#departures">Departures</a><a href="#archive">The archive <span aria-hidden="true">↗</span></a></nav>
+    <a className="skip" href="#graveyard">Skip to records</a>
+    <header className="top"><div className="wrap top-inner">
+      <a href="/" className="brand" aria-label="Killed AI home"><span><Icon size={21}/></span>Killed AI</a>
+      <nav aria-label="Main navigation"><a href="#graveyard">Graveyard</a><a href="#about">About</a><a className="nav-source" href="https://github.com/Grenish/killed-ai">GitHub <span aria-hidden="true">↗</span></a></nav>
     </div></header>
-    <main>
-      <section className={'hero '+(heroLit?'hero-lit':'')} aria-labelledby="hero-title"><div className="frame hero-frame">
-        <div className="hero-copy">
-          <div className="eyebrow hero-kicker"><span/> INDEPENDENT DIGITAL MEMORIAL</div>
-          <h1 id="hero-title">Killed<span className="title-ai"> AI<span>.</span></span></h1>
-          <p className="manifesto">The models went offline.<br/><em>The record stays.</em></p>
-          <p className="hero-text">A memorial for the models, apps, and experiments they switched off, and a register of what’s leaving next.</p>
-          <div className="hero-actions"><a className="action primary" href="#archive">Enter the archive <span aria-hidden="true">↓</span></a><button className="action candle" onClick={toggleHero} aria-pressed={heroLit}><Tick kind="flame"/>{heroLit?'Candle lit':'Light a candle'}</button></div>
-        </div>
-        <figure className="hero-art"><div className="art-light"/><img src="/monument.svg" alt="" fetchPriority="high"/><div className="registration r1"/><div className="registration r2"/><figcaption><span>FIG. 01</span> THE LAST SIGNAL <span>◆</span></figcaption></figure>
-        <div className="hero-index eyebrow"><span><b>{String(departed).padStart(2,'0')}</b> RETIRED</span><span><b>{String(upcoming.length).padStart(2,'0')}</b> ANNOUNCED</span><span><b>{String(providers.length).padStart(2,'0')}</b> PROVIDERS</span><span className="hero-asof">CATALOGUED DEC 2026</span></div>
-      </div></section>
-
-      <section id="departures" className="frame departures" aria-labelledby="dep-title">
-        <div className="section-loc"><span>01 / DEPARTURE HALL</span><i/></div>
-        <div className="section-heading"><div><p className="eyebrow warm"><i className="amber"/> UPCOMING SHUTDOWNS</p><h2 id="dep-title">Still flickering.</h2><p>They’re not gone yet. These are the next departures the providers have announced.</p></div><a className="quiet-link" href="#archive" onClick={showUpcoming}>See all announced departures <span aria-hidden="true">↘</span></a></div>
-        <div className="departure-grid">
-          {noteworthy.map(r=><a href={'#record-'+r.id} onClick={()=>visit(r.id)} className="departure" key={r.id}><span className="dep-date"><i/>{recordDate(r)}{r.date && r.dateNote==='Target date'?<span className="date-note"> · Target date</span>:null}</span><strong>{r.name}</strong><span className="dep-meta">{r.provider} · {r.scope}</span><span className="dep-arrow" aria-hidden="true">↗</span></a>)}
-        </div>
-      </section>
-      {sora && <section className="frame feature-wrap" aria-labelledby="feat-title">
-        <div className="feature">
-          <div className="feature-art" aria-hidden="true"><div className="film"><span/><span/><span/><span/><i/></div><span className="film-index">EXHIBIT 01 / MOTION PICTURE</span></div>
-          <div className="feature-text"><p className="eyebrow warm">FROM THE COLLECTION</p><h2 id="feat-title">The last frame.</h2><p>Sora went dark in stages. The app and website closed in April 2026. The developer API kept rolling until September.</p><div className="feature-links"><a className="quiet-link" href="#record-sora" onClick={()=>visit(sora.id)}>Sora app <span aria-hidden="true">↗</span></a>{soraApi && <a className="quiet-link" href="#record-sora-api" onClick={()=>visit(soraApi.id)}>Sora API <span aria-hidden="true">↗</span></a>}</div></div>
-        </div>
-      </section>}
-
-      <section id="archive" tabIndex={-1} className="frame archive" aria-labelledby="archive-title">
-        <div className="section-loc"><span>02 / ACCESSION LEDGER</span><i/></div>
-        <div className="section-heading archive-heading"><div><p className="eyebrow warm">THE COLLECTION</p><h2 id="archive-title">The archive.</h2><p>A shutdown can mean an app, an API, or just one version. Each record says exactly what ended.</p></div><button type="button" className="action candle saved" aria-pressed={onlyLit} onClick={()=>setOnlyLit(!onlyLit)}><Tick kind="flame"/> My candles <span>{lights.length}</span></button></div>
-        <div className="filters" role="search" aria-label="Search the archive">
-          <label className="search-field"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none"><circle cx="10.5" cy="10.5" r="5.5" stroke="currentColor" strokeWidth="1.5"/><path d="m15 15 4 4" stroke="currentColor" strokeWidth="1.5"/></svg><span className="sr-only">Search models, products or providers</span><input ref={queryInput} placeholder="Search models, products or providers" value={query} onChange={e=>setQuery(e.target.value)}/><kbd aria-hidden="true">Alt+/</kbd></label>
-          <label className="select-field"><span className="sr-only">Provider</span><select value={provider} onChange={e=>setProvider(e.target.value)}><option value="">All providers</option>{providers.map(p=><option key={p}>{p}</option>)}</select></label>
-          <label className="select-field"><span className="sr-only">Status</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="retired">Retired</option><option value="scheduled">Upcoming</option></select></label>
-          <label className="select-field type-filter"><span className="sr-only">Record type</span><select value={kind} onChange={e=>setKind(e.target.value)}><option value="">All types</option><option value="model">Models</option><option value="product">Products</option><option value="feature">Features</option></select></label>
-        </div>
-        <div className="ledger-caption"><span role="status">{sourceMatches.length} {sourceMatches.length===1?'record':'records'}{activeFilters?' found':' catalogued'}</span>{activeFilters && <button onClick={reset}>Clear filters <span aria-hidden="true">×</span></button>}</div>
-        <div className="ledger">
-          {sourceMatches.map(r=><article className={'record '+(expanded===r.id?'open':'')} id={'record-'+r.id} key={r.id}>
-            <h3><button type="button" className="record-summary" aria-expanded={expanded===r.id} aria-controls={'detail-'+r.id} onClick={()=>setExpanded(expanded===r.id?'':r.id)}>
-              <span className="record-date"><time dateTime={/^\d{4}-\d{2}(-\d{2})?$/.test(r.date||'')?r.date:undefined}>{recordDate(r)}</time></span>
-              <span className="record-names"><span className="record-name">{r.name}{lights.includes(r.id)&&<span className="little-flame" aria-label="Candle lit"><Tick kind="flame"/></span>}</span><span className="record-meta">{r.provider} <span aria-hidden="true">·</span> {r.scope}</span></span>
-              <Status status={r.status}/><span className="record-chevron" aria-hidden="true">{expanded===r.id?'−':'+'}</span>
-            </button></h3>
-            <div className="record-detail" hidden={expanded!==r.id} id={'detail-'+r.id}>
-              <p className="accession eyebrow">ACCESSION / {r.id.toUpperCase()}</p>
-              <p className="epitaph">{r.description}</p>
-              <dl><div><dt>Affected surface</dt><dd>{r.scope}</dd></div><div><dt>{r.status==='retired'?'Retirement date':'Scheduled shutdown'}</dt><dd>{recordDate(r)}{r.date && r.dateNote==='Target date'?' · Target date':''}</dd></div>{r.successor && <div><dt>Named successor</dt><dd>{r.successor}</dd></div>}</dl>
-              <div className="record-actions">{r.source && <a className="quiet-link" href={r.source} target="_blank" rel="noreferrer">Read official notice <span aria-hidden="true">↗</span></a>}{r.status==='retired' && <button className="action candle" aria-pressed={lights.includes(r.id)} onClick={()=>toggleLight(r.id,r.name)}><Tick kind="flame"/>{lights.includes(r.id)?'Candle lit':'Light a candle'}</button>}<a className="permalink" href={'#record-'+r.id}>Permalink <span aria-hidden="true">#</span></a></div>
-            </div>
-          </article>)}
-          {!sourceMatches.length && <div className="empty"><Tick/><h3>No records here.</h3><p>{onlyLit?'You can leave a candle in any retired record.':'Try another name, or clear your filters.'}</p><button className="action candle" onClick={reset}>Show all records</button></div>}
-        </div>
-      </section>
-      <section id="notes" className="frame notes" aria-labelledby="notes-title">
-        <div className="section-loc"><span>03 / CURATOR’S NOTE</span><i/></div>
-        <h2 id="notes-title">What counts as gone?</h2><p>We record an end to access on the specific surface named, using official notices or provider documentation. A model can leave a chat app and still be served on an API. A hosted endpoint can close while open weights live on. Rebrands alone don’t count. Dates can move, and this archive isn’t exhaustive.</p><p>Memorial candles stay on this device. They don’t call any models or send any data.</p>
-      </section>
+    <main className="wrap" id="graveyard" tabIndex={-1}>
+      <div className="heading">
+        <div className="heading-tag"><span aria-hidden="true"/> THE AI GRAVEYARD</div>
+        <h1>Killed AI<span>.</span></h1>
+        <p>A graveyard for discontinued AI models, products, and features.</p>
+      </div>
+      <div className="filters" role="search" aria-label="Filter the graveyard">
+        <label className="search"><Icon kind="search" size={22}/><span className="sr-only">Search the graveyard</span><input ref={search} type="search" placeholder="Search the graveyard…" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+        <label><span className="sr-only">Provider</span><select value={provider} onChange={e=>setProvider(e.target.value)}><option value="">All providers</option>{providers.map(p=><option key={p}>{p}</option>)}</select></label>
+        <label><span className="sr-only">Type</span><select value={type} onChange={e=>setType(e.target.value)}><option value="">All types</option><option value="model">Models</option><option value="product">Products</option><option value="feature">Features</option></select></label>
+        <label><span className="sr-only">Status</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="scheduled">Scheduled</option><option value="announced">Date not announced</option><option value="retired">Retired</option></select></label>
+      </div>
+      <div className="catalog-meta">
+        <div className="result" aria-live="polite"><strong>{filtered.length}</strong> {filtered.length===1?'record':'records'}{active?' found':''}{!active && <span className="count-note"> · {counts.scheduled} scheduled · {counts.announced} undated</span>}</div>
+        {active?<button className="plain clear" type="button" onClick={()=>{reset();search.current?.focus();}}>Clear filters <span aria-hidden="true">×</span></button>:<span className="ordering">Upcoming first</span>}
+      </div>
+      <div className="grid">
+        {filtered.map(r=><article key={r.id} id={'record-'+r.id} tabIndex={-1} className={'card '+r.status}>
+          <div className="card-top"><div className="marker"><Icon kind={r.status==='retired'?'grave':'hourglass'} size={33}/></div>
+            <div className="card-date"><span className="badge">{STATUS[r.status]||r.status}</span>{(r.date||r.status==='retired')&&<span>{dateText(r)}</span>}</div>
+          </div>
+          <p className="maker">{r.provider}<span aria-hidden="true"> · </span>{TYPES[r.kind]||r.kind}</p>
+          <h2>{r.name}</h2>
+          <p className="scope">{r.scope}</p>
+          <p className="epitaph">{r.description}</p>
+          <div className="card-actions">
+            {r.source&&<a href={r.source} target="_blank" rel="noreferrer">Official source <span aria-hidden="true">↗</span></a>}
+            <a className="anchor" href={'#record-'+r.id} aria-label={'Permalink to '+r.name} title="Permalink">#</a>
+          </div>
+          <details>
+            <summary>Record details</summary>
+            <dl>
+              <div><dt>Affected surface</dt><dd>{r.scope}</dd></div>
+              <div><dt>{r.status==='retired'?'Retirement date':'Scheduled shutdown'}</dt><dd>{dateText(r)}</dd></div>
+              {r.successor&&<div><dt>Named successor</dt><dd>{r.successor}</dd></div>}
+            </dl>
+            {r.status==='retired'&&<button className="candle" type="button" aria-pressed={candles.includes(r.id)} onClick={()=>candle(r)}><Icon kind="flame" size={16}/>{candles.includes(r.id)?'Candle lit':'Light a candle'}</button>}
+          </details>
+        </article>)}
+        {!filtered.length&&<div className="empty"><Icon size={39}/><h2>Not a grave in sight.</h2><p>Try another name or clear the filters.</p><button type="button" className="plain" onClick={()=>{reset();search.current?.focus();}}>Clear filters</button></div>}
+      </div>
+      <section className="about" id="about" aria-labelledby="about-title"><h2 id="about-title">About the graveyard</h2><p>Killed AI tracks shutdowns documented by the providers. A model can disappear from a chat picker and still run through an API or elsewhere; the affected surface is listed on each record. Scheduled dates can change. This archive is not exhaustive.</p><p>Suggested replacements are listed only when documented by the provider. Memorial candles are stored on this device.</p></section>
     </main>
-    <footer className="frame footer"><a href="#" className="wordmark"><Tick/> KILLED AI</a><span>INDEPENDENT ARCHIVE · EST. 2026</span><a href="https://github.com/Grenish/killed-ai">Source on GitHub<span aria-hidden="true"> ↗</span></a></footer>
-    <div className="sr-only" aria-live="polite">{announcement}</div>
+    <footer className="wrap footer"><span>Independent archive · Killed AI</span><span>Inspired by <a href="https://killedbygoogle.com/">Killed by Google</a> and <a href="https://www.killedbyopenai.com/">Killed by OpenAI</a>.</span></footer>
+    <span className="sr-only" aria-live="polite">{live}</span>
   </>;
 }

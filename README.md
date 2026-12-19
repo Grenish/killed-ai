@@ -17,4 +17,4 @@ Entries in `app/catalog.json` were source-checked for the December 19, 2026 laun
 
 The memorial candles are stored on the visitor's device. They do not send information to a server.
 
-The original orbital monument is inspired by a funerary armillary drawing in [The Metropolitan Museum of Art collection](https://www.metmuseum.org/art/collection/search/901378). The archive's information design draws on the [V&A collections](https://www.vam.ac.uk/info/explore-the-collections) and the [Computer History Museum's Revolution exhibition](https://computerhistory.org/exhibits/revolution/).
+The browse-first design is inspired by [Killed by Google](https://killedbygoogle.com/) and [Killed by OpenAI](https://www.killedbyopenai.com/). The catalog, visual identity, and source notes are independent.
