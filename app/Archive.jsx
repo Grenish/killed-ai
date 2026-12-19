@@ -1,5 +1,6 @@
 'use client';
 import {useEffect, useMemo, useRef, useState} from 'react';
+import GraveMap from './GraveMap';
 
 const DAY=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const MONTH=new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
@@ -41,6 +42,7 @@ export default function Archive({records}){
   const search=useRef(null);
   const providers=useMemo(()=>[...new Set(records.map(r=>r.provider))].sort((a,b)=>a.localeCompare(b)),[records]);
   const graves=useMemo(()=>[...records].sort(sortGraves),[records]);
+  const chronology=useMemo(()=>Object.fromEntries(graves.map((r,i)=>[r.id,String(i+1).padStart(3,'0')])),[graves]);
   const filtered=graves.filter(r=>(!provider||r.provider===provider)&&(!status||r.status===status)&&(!type||r.kind===type)&&(!query.trim()||query.trim().toLowerCase().split(/\s+/).every(word=>[r.name,r.provider,r.scope,r.description,r.successor,r.date].join(' ').toLowerCase().includes(word))));
   const active=Boolean(query||provider||status||type);
   const counts={all:records.length,scheduled:records.filter(r=>r.status==='scheduled').length,announced:records.filter(r=>r.status==='announced').length,retired:records.filter(r=>r.status==='retired').length};
@@ -64,9 +66,21 @@ export default function Archive({records}){
         card.scrollIntoView({block:'start'});
       }));
     };
+    const repeatJump=(event)=>{
+      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      const link=event.target.closest?.('a[href^="#record-"]');
+      if(link&&link.getAttribute('href')===location.hash){
+        event.preventDefault();
+        go();
+      }
+    };
     go();
     window.addEventListener('hashchange',go);
-    return ()=>window.removeEventListener('hashchange',go);
+    document.addEventListener('click',repeatJump);
+    return ()=>{
+      window.removeEventListener('hashchange',go);
+      document.removeEventListener('click',repeatJump);
+    };
   },[records]);
   function candle(r){
     const unlight=candles.includes(r.id);
@@ -78,14 +92,15 @@ export default function Archive({records}){
   return <>
     <a className="skip" href="#graveyard">Skip to records</a>
     <header className="top"><div className="wrap top-inner">
-      <a href="/" className="brand" aria-label="Killed AI home"><span><Icon size={21}/></span>Killed AI</a>
+      <a href="/" className="brand" aria-label="Killed AI home"><span><Icon size={20}/></span><b>KILLED.AI</b></a>
       <nav aria-label="Main navigation"><a href="#graveyard">Graveyard</a><a href="#about">About</a><a className="nav-source" href="https://github.com/Grenish/killed-ai">GitHub <span aria-hidden="true">↗</span></a></nav>
     </div></header>
     <main className="wrap" id="graveyard" tabIndex={-1}>
+      <section className="entrance" aria-labelledby="masthead-title">
       <div className="heading">
-        <div className="heading-tag"><span aria-hidden="true"/> THE AI GRAVEYARD</div>
-        <h1>Killed AI<span>.</span></h1>
-        <p>A graveyard for discontinued AI models, products, and features.</p>
+        <div className="heading-tag"><span aria-hidden="true"/> INDEPENDENT AI GRAVEYARD <b>VOL. 01</b></div>
+        <h1 id="masthead-title">Killed <span>AI<span className="title-dot">.</span></span></h1>
+        <p>Models, apps, and experiments with an expiration date.</p>
       </div>
       <div className="filters" role="search" aria-label="Filter the graveyard">
         <label className="search"><Icon kind="search" size={22}/><span className="sr-only">Search the graveyard</span><input ref={search} type="search" placeholder="Search the graveyard…" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -93,13 +108,16 @@ export default function Archive({records}){
         <label><span className="sr-only">Type</span><select value={type} onChange={e=>setType(e.target.value)}><option value="">All types</option><option value="model">Models</option><option value="product">Products</option><option value="feature">Features</option></select></label>
         <label><span className="sr-only">Status</span><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="scheduled">Scheduled</option><option value="announced">Date not announced</option><option value="retired">Retired</option></select></label>
       </div>
+      <div className="entry-plot"><GraveMap records={records}/></div>
+      </section>
+      <div className="index-title"><span>01 // THE OBITUARY INDEX</span><span>OPEN TO THE PUBLIC</span></div>
       <div className="catalog-meta">
         <div className="result" aria-live="polite"><strong>{filtered.length}</strong> {filtered.length===1?'record':'records'}{active?' found':''}{!active && <span className="count-note"> · {counts.scheduled} scheduled · {counts.announced} undated</span>}</div>
         {active?<button className="plain clear" type="button" onClick={()=>{reset();search.current?.focus();}}>Clear filters <span aria-hidden="true">×</span></button>:<span className="ordering">Upcoming first</span>}
       </div>
-      <div className="grid">
+      <div className="grid" aria-label="Obituaries">
         {filtered.map(r=><article key={r.id} id={'record-'+r.id} tabIndex={-1} className={'card '+r.status}>
-          <div className="card-top"><div className="marker"><Icon kind={r.status==='retired'?'grave':'hourglass'} size={33}/></div>
+          <div className="card-top"><div className="record-ticket"><span className="marker"><Icon kind={r.status==='retired'?'grave':'hourglass'} size={22}/></span><span>PLOT <b>{chronology[r.id]}</b></span></div>
             <div className="card-date"><span className="badge">{STATUS[r.status]||r.status}</span>{(r.date||r.status==='retired')&&<span>{dateText(r)}</span>}</div>
           </div>
           <p className="maker">{r.provider}<span aria-hidden="true"> · </span>{TYPES[r.kind]||r.kind}</p>
