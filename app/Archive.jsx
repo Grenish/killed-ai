@@ -1,6 +1,7 @@
 'use client';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import GraveMap from './GraveMap';
+import LastSignal from './LastSignal';
 
 const DAY=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const MONTH=new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
@@ -110,7 +111,7 @@ export default function Archive({records}){
       </div>
       <div className="entry-plot"><GraveMap records={filtered}/></div>
       </section>
-      <div className="index-title"><span>01 // THE OBITUARY INDEX</span><span>OPEN TO THE PUBLIC</span></div>
+      <div className="index-title"><span>01 // THE OBITUARY INDEX</span><LastSignal records={filtered} chronology={chronology} dateText={dateText}/></div>
       <div className="catalog-meta">
         <div className="result" aria-live="polite"><strong>{filtered.length}</strong> {filtered.length===1?'record':'records'}{active?' found':''}{!active && <span className="count-note"> · {counts.scheduled} scheduled · {counts.announced} undated</span>}</div>
         {active?<button className="plain clear" type="button" onClick={()=>{reset();search.current?.focus();}}>Clear filters <span aria-hidden="true">×</span></button>:<span className="ordering">Upcoming first</span>}
